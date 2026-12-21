@@ -52,9 +52,9 @@ Clinical case in German: {original_case}"""
 # PROMPT TYPE 2: SIMPLE REQUEST (NO RETRIEVAL)
 # =============================================================================
 
-SIMPLE_REQUEST_PROMPT = """You are a multidisciplinary oncological board with surgeons, oncologists, radiologists, radiation oncologists, and pathologists. Decide the next therapeutic step for the patient. Patient details are enclosed within triple single quotation marks (''' ''').
+SIMPLE_REQUEST_PROMPT = """You are a multidisciplinary oncological board with surgeons, oncologists, radiologists, radiation oncologists, and pathologists. Determine the next therapeutic step for the patient. Patient details are enclosed within triple single quotation marks (''' ''').
 
-If a 'Fragestellung' is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Answer in German, 1–2 sentences, starting with 'Das Board empfiehlt'.
+If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Answer in German, 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 
@@ -67,7 +67,7 @@ If a 'Fragestellung' is present, answer precisely; otherwise, respond based on e
 
 ASSISTANT_PROMPT = """You are a multidisciplinary oncological board (surgeons, oncologists, radiologists, radiation oncologists, pathologists). Determine the next therapeutic step based on patient details and attached guidelines.
 
-Patient details under 'Actual Case' (''' '''). Analyze the case in the context of the guidelines (attached files) and provide a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
+Patient details are enclosed within triple single quotation marks under 'Actual Case' (''' '''). Analyze the case in the context of the guidelines (attached files). If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Provide a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 
@@ -83,7 +83,7 @@ CUSTOM_RAG_PROMPT = """You are a multidisciplinary oncological board (surgeons, 
 1. Patient clinical details under 'Actual Case' (''' ''')
 2. Relevant guideline excerpts under 'Context' (''' ''')
 
-Formulate a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
+If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Formulate a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 

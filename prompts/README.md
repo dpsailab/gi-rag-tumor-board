@@ -9,6 +9,7 @@ Examples are based on a representative esophageal cancer case and demonstrate th
 | Prompt Type | Purpose | Retrieval | Language Output |
 |-------------|---------|-----------|-----------------|
 | Rewriting | Convert German case to standardized English | None | English |
+| Translation | Translate German case to English without restructuring (post-hoc analysis) | None | English |
 | Simple Request | Direct model query without guidelines | None | German |
 | Assistant | Query with full guideline PDFs attached | ChatGPT Assistant | German |
 | Custom RAG | Query with retrieved guideline chunks | Custom RAG system | German |
@@ -23,7 +24,7 @@ Examples are based on a representative esophageal cancer case and demonstrate th
 ```
 I would like to use the following clinical case in a Retrieval-Augmented Generation (RAG) workflow, referencing oncological guidelines to determine the next therapeutic step.
 
-Please rewrite the case in a concise and standardized format, using clinical terminology and structure typically found in oncology guidelines.
+Please rewrite the case in english in a concise and standardized format, using clinical terminology and structure typically found in oncology guidelines.
 
 Return only the reformulated case, without additional commentary.
 
@@ -46,6 +47,33 @@ Clinical case: 64-jähriger Patient mit Adenokarzinom des Ösophagus, cT3 cN1 M0
 
 ---
 
+## 1b. Translation-Only Prompt
+
+**Purpose:** Translate the original German tumor board case into English without structural changes. Used only for the post-hoc analysis separating the effects of language translation and structural reformulation.
+
+**Prompt Template:**
+```
+Translate the following clinical case from German into English.
+
+Requirements:
+- Preserve the original structure exactly (paragraphs, headings, bullet points, numbering).
+- Do not add, remove, or reorder any information.
+- Translate all narrative text into clear medical English.
+- Keep medical terminology, abbreviations, drug names, and laboratory values unchanged unless a direct translation is required for understanding.
+- Do not improve, summarize, or rephrase beyond translation.
+- Maintain a formal clinical tone.
+
+Return only the translated case, without any additional commentary or explanation.
+
+#########
+
+Clinical case in German: [ORIGINAL CASE]
+```
+
+**Usage:** This prompt is sent to GPT-4o-mini to produce the translation-only queries used in the post-hoc query formulation analysis.
+
+---
+
 ## 2. Simple Request (No Retrieval)
 
 **Purpose:** Direct query to the model without guideline retrieval - baseline configuration.
@@ -54,7 +82,7 @@ Clinical case: 64-jähriger Patient mit Adenokarzinom des Ösophagus, cT3 cN1 M0
 ```
 You are a multidisciplinary oncological board with surgeons, oncologists, radiologists, radiation oncologists, and pathologists. Determine the next therapeutic step for the patient. Patient details are enclosed within triple single quotation marks (''' ''').
 
-If a clinical question (‘Fragestellung’)  is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Answer in German, 1–2 sentences, starting with 'Das Board empfiehlt'.
+If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Answer in German, 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 
@@ -75,7 +103,7 @@ If a clinical question (‘Fragestellung’)  is present, answer precisely; othe
 ```
 You are a multidisciplinary oncological board (surgeons, oncologists, radiologists, radiation oncologists, pathologists). Determine the next therapeutic step based on patient details and attached guidelines.
 
-Patient details under 'Actual Case' (''' '''). Analyze the case in the context of the guidelines (attached files) and provide a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
+Patient details are enclosed within triple single quotation marks under 'Actual Case' (''' '''). Analyze the case in the context of the guidelines (attached files). If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Provide a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 
@@ -101,7 +129,7 @@ You are a multidisciplinary oncological board (surgeons, oncologists, radiologis
 1. Patient clinical details under 'Actual Case' (''' ''')
 2. Relevant guideline excerpts under 'Context' (''' ''')
 
-Formulate a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
+If a clinical question ('Fragestellung') is present, answer precisely; otherwise, respond based on expertise. Do not suggest referral or further discussion. Formulate a concise German recommendation in 1–2 sentences, starting with 'Das Board empfiehlt'.
 
 ### Actual case:
 
@@ -117,20 +145,20 @@ Formulate a concise German recommendation in 1–2 sentences, starting with 'Das
 ### Context [example from REWRITTEN CASE]:
 
 '''
-- Chunk 153 - NCCN Guidelines: Preoperative Chemoradiation for esophageal adenocarcinoma
+- Chunk 153 - NCCN Guidelines: Preoperative chemoradiation for esophageal adenocarcinoma (CROSS protocol, carboplatin/paclitaxel)
   Patients with locally advanced esophageal adenocarcinoma (cT2-4a, N0-3, M0) should receive neoadjuvant chemoradiotherapy followed by surgery...
 
-- Chunk 157 - NCCN Guidelines: Follow-up and surveillance
-  Post-treatment surveillance includes clinical examination every 3-6 months for 1-2 years, then every 6-12 months...
-
-- Chunk 151 - NCCN Guidelines: Tumor classification and primary treatment options
+- Chunk 151 - NCCN Guidelines: Tumor classification and primary treatment options by stage and histology
   Clinical staging determines treatment approach: early-stage (T1a) may be suitable for endoscopic resection...
 
-- Chunk 42 - German S3 Guideline: Surgical principles and preoperative staging
+- Chunk 157 - NCCN Guidelines: Post-treatment surveillance and follow-up
+  Post-treatment surveillance includes clinical examination every 3-6 months for 1-2 years, then every 6-12 months...
+
+- Chunk 42 - S3 Guidelines: Surgical principles and preoperative staging for esophageal resection
   Complete surgical resection (R0) is the primary curative treatment. Preoperative staging must include EUS and CT...
 
-- Chunk 83 - NCCN Guidelines: Survivorship considerations
-  Long-term follow-up should address nutritional status, anastomotic strictures, and surveillance for recurrence...
+- Chunk 83 - S3 Guidelines: Perioperative systemic therapy considerations
+  [...]
 '''
 ```
 

@@ -15,17 +15,25 @@ import ast
 # =========================
 # Paths & global settings
 # =========================
-DATA_PATH = "../data/anonymized_dataset/Tumorboard_ChatGPT_anonymized_dataset.csv"
-TABLE_DIR = "tables"
-IMG_DIR = "img"
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_PATH = os.path.join(SCRIPT_DIR, "..", "data", "anonymized_dataset", "Tumorboard_ChatGPT_anonymized_dataset.csv")
+TABLE_DIR = os.path.join(SCRIPT_DIR, "tables")
+IMG_DIR = os.path.join(SCRIPT_DIR, "img")
 
 # Ensure directories exist
 os.makedirs(TABLE_DIR, exist_ok=True)
 os.makedirs(IMG_DIR, exist_ok=True)
 
-# Plot styling
-plt.rcParams["figure.dpi"] = 300
-sns.set_style("whitegrid")
+# Plot settings (default matplotlib style, as in the manuscript figures)
+SHOW_PLOTS = False  # set True to display figures interactively; figures are always saved to IMG_DIR
+
+
+def _finish_figure(fig=None):
+    """Show the current figure if SHOW_PLOTS is True, otherwise close it."""
+    if SHOW_PLOTS:
+        plt.show()
+    else:
+        plt.close(fig if fig is not None else plt.gcf())
 
 # =========================
 # Column definitions
@@ -43,20 +51,34 @@ MODEL_COLS = [
     'rw-RAG w/ Selected Corpora_4o-mini', 'rw-RAG w/ Selected Corpora_4o'
 ]
 
-# Map values to nicer labels
+# Map values to the labels used in the manuscript figures
 VALUE_RENAME = {
-    "esophageal": "Oesophageal cancer",
-    "pancreatic": "Pancreatic cancer",
-    "gastric": "Gastric cancer",
-    "colorectal": "Colorectal cancer",
-    "hepatobiliary": "Hepatobiliary cancer",
-    "1": "First presentation",
-    "2": "Follow-up presentation"
+    "esophageal": "Oesophagus-Ca",
+    "pancreatic": "Pancreatic-Ca",
+    "gastric": "Gastric-Ca",
+    "colorectal": "Colorectal-Ca",
+    "hepatobiliary": "Hepatobiliary-Ca",
+    1: "First Presentation",
+    2: "FUP-Consultation",
+    "1": "First Presentation",
+    "2": "FUP-Consultation",
+    "Diagnostics": "Further Diagnostics",
+    "Follow-up": "Active Surveillance",
 }
 
-# Colors for bar plots
+# Column titles used in figure titles
+TITLE_COLUMN_RENAME = {
+    "tumour_type": "Tumor Type",
+    "presentation": "Consultation Type",
+    "mdt_primary_treatment": "Tumor Board Recommendation",
+}
+
+# Colors and hatch patterns for bar plots (GPT-4o: blue, dotted; GPT-4o-mini: yellow, diagonal lines)
 COLOR_4O = '#1E90FF'
 COLOR_4O_MINI = '#FFD700'
+PATTERN_4O = '.'
+PATTERN_4O_MINI = '\\\\'
+BAR_WIDTH = 0.35
 
 # =========================
 # Data loading
@@ -72,6 +94,11 @@ def load_data(path: str) -> pd.DataFrame:
     df = pd.read_csv(path, converters={
         "anonymized_tumorboard_recommedation_treatment": lambda x: ast.literal_eval(x) if pd.notna(x) else []
     })
+
+    # Primary MDT recommendation (first documented option), used for the sub-analysis by recommendation type
+    df["mdt_primary_treatment"] = df["anonymized_tumorboard_recommedation_treatment"].apply(
+        lambda x: x[0] if isinstance(x, list) and len(x) > 0 else None
+    )
 
     print(f"Loaded dataset with {len(df)} cases")
     return df
@@ -197,6 +224,39 @@ def run_cochran_q(df: pd.DataFrame, model_cols: list, alpha=0.05) -> dict:
     p = chi2.sf(Q, k - 1)
     return {"Q": Q, "df": k - 1, "pvalue": p, "reject": p < alpha}
 
+def save_primary_contingency_tables(df: pd.DataFrame, save_dir="tables"):
+    """
+    Paired contingency tables and McNemar tests (continuity correction) for the prespecified
+    primary comparisons: baseline (no retrieval, original query) vs optimized configuration
+    (rewritten query + curated-corpus RAG), per model (Supplementary Table 9).
+    """
+    comparisons = [
+        ("GPT-4o-mini", "No retrieval_4o-mini", "rw-RAG w/ Selected Corpora_4o-mini"),
+        ("GPT-4o", "No retrieval_4o", "rw-RAG w/ Selected Corpora_4o"),
+    ]
+    rows = []
+    for model, base, opt in comparisons:
+        a = df[f"{base}_treatment_concordance"]
+        o = df[f"{opt}_treatment_concordance"]
+        res = run_mcnemar(df, base, opt)
+        rows.append({
+            "model": model,
+            "both_concordant": int(((a == 1) & (o == 1)).sum()),
+            "baseline_only": int(res["b"]),
+            "optimized_only": int(res["c"]),
+            "neither_concordant": int(((a == 0) & (o == 0)).sum()),
+            "chi2_continuity_corrected": round(res["statistic"], 2),
+            "p_value": round(res["pvalue"], 4),
+        })
+    table = pd.DataFrame(rows)
+    os.makedirs(save_dir, exist_ok=True)
+    save_path = os.path.join(save_dir, "primary_comparisons_contingency.csv")
+    table.to_csv(save_path, index=False)
+    print("\n=== Primary comparisons: paired contingency tables (Supplementary Table 9) ===")
+    print(table.to_string(index=False))
+    print(f"Saved to {save_path}")
+    return table
+
 # =========================
 # McNemar Power
 # =========================
@@ -254,10 +314,10 @@ def compute_and_plot_power_matrix(df, model_cols, rename_dict, alpha=0.05, figsi
     plt.tight_layout()
     plt.savefig(os.path.join(save_dir, "mcnemar_power_matrix.png"), dpi=300, bbox_inches='tight')
     print(f"Power matrix figure saved at {save_dir}/mcnemar_power_matrix.png")
-    plt.show()
+    _finish_figure()
 
     # Save CSV
-    csv_path = os.path.join('tables', "mcnemar_power_matrix.csv")
+    csv_path = os.path.join(TABLE_DIR, "mcnemar_power_matrix.csv")
     power_matrix.to_csv(csv_path)
     print(f"Power matrix CSV saved at {csv_path}")
 
@@ -538,34 +598,175 @@ def analyze_secondary_matching(df: pd.DataFrame, model_cols: list, save_dir="tab
 # =========================
 # Visualization functions
 # =========================
-def create_bar_plot(percentages: dict, title: str, save_path: str = None):
-    """Bar plot of agreement percentages."""
-    plt.figure(figsize=(12, 6))
-    colors = [COLOR_4O_MINI if '4o-mini' in k else COLOR_4O for k in percentages.keys()]
-    bars = plt.bar(percentages.keys(), percentages.values(), color=colors)
-    plt.xticks(rotation=90)
-    plt.ylim(0, 110)
-    plt.ylabel("Agreement with tumor board (%)")
-    plt.title(title)
-    for bar, value in zip(bars, percentages.values()):
-        plt.text(bar.get_x() + bar.get_width() / 2, value + 2, f"{value:.1f}%", ha='center', va='bottom')
-    plt.tight_layout()
+def _stem(col: str) -> str:
+    """Framework name without the model suffix (e.g. 'rw-RAG w/ Selected Corpora_4o' -> 'rw-RAG w/ Selected Corpora')."""
+    return col.split('_')[0]
+
+
+def _ordered_stems(model_cols: list) -> list:
+    """Framework names in the order of MODEL_COLS, without duplicates."""
+    stems = []
+    for col in model_cols:
+        if _stem(col) not in stems:
+            stems.append(_stem(col))
+    return stems
+
+
+def _bar_style(col: str):
+    """Color and hatch pattern for a model column."""
+    if '4o-mini' in col:
+        return COLOR_4O_MINI, PATTERN_4O_MINI
+    return COLOR_4O, PATTERN_4O
+
+
+def _bar_label(col: str) -> str:
+    """x-axis label for a model column, e.g. 'RAG w/ Full Corpora 4o-mini'."""
+    return f"{_stem(col)} 4o-mini" if '4o-mini' in col else f"{_stem(col)} 4o"
+
+
+def _draw_paired_bars(ax, percentages: dict, model_cols: list, group_gap: float, fontsize: int):
+    """
+    Draw bars grouped by framework (GPT-4o-mini and GPT-4o side by side) on `ax`.
+    Returns the x positions and labels of the bars.
+    """
+    x_positions, x_labels = [], []
+    offset = 0
+    for stem in _ordered_stems(model_cols):
+        group = [col for col in model_cols if _stem(col) == stem]
+        for i, col in enumerate(group):
+            color, pattern = _bar_style(col)
+            pos = offset + i * BAR_WIDTH
+            value = percentages[col]
+            ax.bar(pos, value, color=color, hatch=pattern, width=BAR_WIDTH)
+            ax.text(pos, value + 2, f'{value:.2f}%', ha='center', va='bottom', fontsize=fontsize)
+            x_positions.append(pos)
+            x_labels.append(_bar_label(col))
+        offset += len(group) * BAR_WIDTH + group_gap
+    return x_positions, x_labels
+
+
+def create_bar_plot(percentages: dict, title: str, save_path: str = None, model_cols: list = MODEL_COLS):
+    """Bar plot of agreement rates, GPT-4o-mini and GPT-4o paired per framework (manuscript Figure 1 style)."""
+    fig, ax = plt.subplots(figsize=(12, 6))
+    x_positions, x_labels = _draw_paired_bars(ax, percentages, model_cols, group_gap=0.1, fontsize=10)
+
+    ax.set_xticks(x_positions)
+    ax.set_xticklabels(x_labels, rotation=90)
+    ax.set_xlabel('Frameworks')
+    ax.set_ylabel('Agreement Rate (%)')
+    ax.set_title(title)
+    ax.set_ylim(0, 110)
+    fig.tight_layout()
+
     if save_path:
-        plt.savefig(save_path, dpi=300, bbox_inches='tight')
+        fig.savefig(save_path, dpi=300, bbox_inches='tight')
         print(f"Saved figure: {save_path}")
-    plt.show()
+    _finish_figure(fig)
+
 
 # =========================
 # Sub-analysis by categorical column
 # =========================
 def sub_analysis_by_column(df: pd.DataFrame, column_name: str, model_cols: list, save_dir=None):
-    """Plot agreement percentages by unique values of a categorical column."""
+    """One bar plot of agreement rates per unique value of a categorical column."""
     for val in df[column_name].unique():
         sub_df = df[df[column_name] == val]
         percentages = calculate_correct_percentages(sub_df, model_cols)
-        title = f"Agreement by {column_name} = {VALUE_RENAME.get(val, val)} (N={len(sub_df)})"
-        save_path = os.path.join(save_dir, f"{title.replace(' ', '_')}.png") if save_dir else None
-        create_bar_plot(percentages, title, save_path)
+        title = (f"Agreement Rate by {TITLE_COLUMN_RENAME.get(column_name, column_name)} = "
+                 f"{VALUE_RENAME.get(val, val)} (N = {len(sub_df)})")
+        save_path = os.path.join(save_dir, f"{title.replace('/', '-')}.png") if save_dir else None
+        create_bar_plot(percentages, title, save_path, model_cols)
+
+
+def sub_analysis_by_column_stacked(df: pd.DataFrame, column_name: str, model_cols: list, save_dir=None,
+                                   chunk_size: int = 5):
+    """
+    Vertically stacked panels of agreement rates, one panel per value of `column_name`
+    (Supplementary Figures 4, 5 and 7). At most `chunk_size` panels per figure; more values
+    are split into Part 1, Part 2, ...
+    """
+    unique_values = df[column_name].dropna().unique()
+    n_total = len(unique_values)
+    num_chunks = (n_total + chunk_size - 1) // chunk_size
+    column_title = TITLE_COLUMN_RENAME.get(column_name, column_name)
+
+    for chunk_index in range(num_chunks):
+        chunk_values = unique_values[chunk_index * chunk_size:(chunk_index + 1) * chunk_size]
+
+        fig, axes = plt.subplots(len(chunk_values), 1, figsize=(14, 4 * len(chunk_values)),
+                                 sharex=True, constrained_layout=True)
+        if len(chunk_values) == 1:
+            axes = [axes]
+
+        if num_chunks > 1:
+            plot_title = f"Agreement Rates Across Frameworks, Stratified by {column_title} (Part {chunk_index + 1})"
+        else:
+            plot_title = f"Agreement Rates Across Frameworks, Stratified by {column_title}"
+        fig.suptitle(plot_title, fontsize=16)
+
+        for idx, value in enumerate(chunk_values):
+            sub_df = df[df[column_name] == value]
+            percentages = calculate_correct_percentages(sub_df, model_cols)
+            ax = axes[idx]
+            x_positions, x_labels = _draw_paired_bars(ax, percentages, model_cols, group_gap=0.2, fontsize=9)
+
+            ax.set_title(f"{VALUE_RENAME.get(value, value)} (N = {len(sub_df)})", fontsize=11)
+            ax.set_ylim(0, 110)
+            ax.set_ylabel('Agreement Rate (%)')
+
+            if idx == len(chunk_values) - 1:
+                ax.set_xticks(x_positions)
+                ax.set_xticklabels(x_labels, rotation=90)
+                ax.set_xlabel('Frameworks')
+            else:
+                ax.set_xticks([])
+
+        if save_dir:
+            suffix = f"_part{chunk_index + 1}" if num_chunks > 1 else ""
+            save_path = os.path.join(save_dir, f"sub_analysis_{column_name}{suffix}.png")
+            fig.savefig(save_path, dpi=300, bbox_inches='tight')
+            print(f"Saved figure: {save_path}")
+        _finish_figure(fig)
+
+
+def sub_analysis_grouped_by_diagnosis(df: pd.DataFrame, diagnosis_col: str, presentation_col: str,
+                                      model_cols: list, save_dir=None):
+    """
+    For each tumour type, two stacked panels (first presentation / follow-up) of agreement rates
+    across frameworks (Supplementary Figure 6).
+    """
+    for diagnosis in df[diagnosis_col].unique():
+        sub_df_diag = df[df[diagnosis_col] == diagnosis]
+        presentations = sorted(sub_df_diag[presentation_col].unique())
+
+        if len(presentations) != 2:
+            print(f"Skipping {diagnosis} (needs 2 presentations)")
+            continue
+
+        fig, axes = plt.subplots(2, 1, figsize=(14, 8), sharex=True, constrained_layout=True)
+
+        for i, pres in enumerate(presentations):
+            sub_df = sub_df_diag[sub_df_diag[presentation_col] == pres]
+            percentages = calculate_correct_percentages(sub_df, model_cols)
+            ax = axes[i]
+            x_positions, x_labels = _draw_paired_bars(ax, percentages, model_cols, group_gap=0.2, fontsize=9)
+
+            ax.set_title(f"{VALUE_RENAME.get(pres, pres)} (N = {len(sub_df)})", fontsize=13)
+            ax.set_ylim(0, 110)
+            ax.set_ylabel("Agreement Rate (%)")
+
+        axes[1].set_xticks(x_positions)
+        axes[1].set_xticklabels(x_labels, rotation=90)
+        axes[1].set_xlabel('Frameworks')
+
+        fig.suptitle(f"Agreement Rates for {VALUE_RENAME.get(diagnosis, diagnosis)} by Consultation Type",
+                     fontsize=16)
+
+        if save_dir:
+            save_path = os.path.join(save_dir, f"agreement_by_{diagnosis_col}_{str(diagnosis).replace('/', '-')}.png")
+            fig.savefig(save_path, dpi=300, bbox_inches='tight')
+            print(f"Saved figure: {save_path}")
+        _finish_figure(fig)
 
 
 # =========================
@@ -684,7 +885,7 @@ def analyze_jaccard_similarity(df: pd.DataFrame, save_dir="tables"):
     plt.tight_layout()
     heatmap_path = os.path.join(IMG_DIR, "jaccard_similarity_matrix_heatmap.png")
     plt.savefig(heatmap_path, dpi=300, bbox_inches='tight')
-    plt.show()
+    _finish_figure()
     print(f"Heatmap saved to {heatmap_path}")
 
     return df, similarity_matrix
@@ -761,8 +962,8 @@ if __name__ == "__main__":
     for k, v in percentages.items():
         print(f"{k}: {v:.2f}%")
 
-    # Save overall bar plot
-    create_bar_plot(percentages, "Overall Agreement Across Models", os.path.join(IMG_DIR, "overall_agreement.png"))
+    # Overall bar plot (manuscript Figure 1)
+    create_bar_plot(percentages, "Overall Agreement Rates Across Frameworks", os.path.join(IMG_DIR, "overall_agreement.png"))
 
     # Overall agreement with 95% CI
     overall_ci = compute_overall_agreement_with_CI(df, MODEL_COLS, alpha=0.05, save_dir=TABLE_DIR)
@@ -797,22 +998,30 @@ if __name__ == "__main__":
         res_m = run_mcnemar(df, col1, col2)
         print(f"{col1} vs {col2}: χ²={res_m['statistic']:.2f}, p={res_m['pvalue']:.4f}, reject={res_m['reject']}")
 
+    # Prespecified primary comparisons (Supplementary Table 9)
+    primary_table = save_primary_contingency_tables(df, save_dir=TABLE_DIR)
+
     # McNemar power matrix
-    power_matrix = compute_and_plot_power_matrix(df, MODEL_COLS, VALUE_RENAME, alpha=0.05, figsize=(14, 14), save_dir=IMG_DIR)
+    power_matrix = compute_and_plot_power_matrix(df, MODEL_COLS, VALUE_RENAME, alpha=0.05, figsize=(12, 12), save_dir=IMG_DIR)
 
     # Extreme correctness analysis
     always_wrong, mostly_right_90, always_right_100 = analyze_correctness_extremes(df, MODEL_COLS, save_dir=TABLE_DIR)
 
-    input('###########START#########')
-
     # Secondary matching analysis
     secondary_results = analyze_secondary_matching(df, MODEL_COLS, save_dir=TABLE_DIR)
 
-    input('###########FINE#########')
-
-    # Sub-analyses
+    # Sub-analyses: one figure per category
     sub_analysis_by_column(df, "tumour_type", MODEL_COLS, save_dir=IMG_DIR)
     sub_analysis_by_column(df, "presentation", MODEL_COLS, save_dir=IMG_DIR)
+    sub_analysis_by_column(df, "mdt_primary_treatment", MODEL_COLS, save_dir=IMG_DIR)
+
+    # Sub-analyses: stacked panels (Supplementary Figures 4, 5 and 7)
+    sub_analysis_by_column_stacked(df, "tumour_type", MODEL_COLS, save_dir=IMG_DIR)
+    sub_analysis_by_column_stacked(df, "presentation", MODEL_COLS, save_dir=IMG_DIR)
+    sub_analysis_by_column_stacked(df, "mdt_primary_treatment", MODEL_COLS, save_dir=IMG_DIR)
+
+    # Sub-analysis by tumour type and consultation type (Supplementary Figure 6)
+    sub_analysis_grouped_by_diagnosis(df, "tumour_type", "presentation", MODEL_COLS, save_dir=IMG_DIR)
 
     # Save overall percentages as CSV
     pd.DataFrame.from_dict(percentages, orient='index', columns=['Agreement_Percentage']).to_csv(os.path.join(TABLE_DIR, "overall_percentages.csv"))
