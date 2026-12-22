@@ -76,7 +76,7 @@ elif use_rewritten:
         rewrite_available = False
 
     if rewrite_available:
-        case_text = rewrite_case_from_txt(case_txt_path, model=MODEL_NAME)
+        case_text = rewrite_case_from_txt(case_txt_path)  # rewriting model: MODEL_REWRITING_NAME in rewrite.py (GPT-4o-mini, as in the study)
         print("=== Using rewritten case ===\n")
     else:
         print("Rewrite function not found. Using original case.\n")

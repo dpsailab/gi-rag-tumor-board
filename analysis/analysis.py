@@ -952,6 +952,33 @@ def analyze_charts_retrieved(df: pd.DataFrame, save_dir="tables"):
 # =========================
 # Main execution
 # =========================
+
+# =========================
+# Distinct treatment suggestions per case
+# =========================
+def analyze_distinct_suggestions(df: pd.DataFrame, model_cols: list, save_dir="tables"):
+    """
+    Inter-framework variability: number of distinct treatment categories suggested per case
+    across all model configurations, averaged by primary MDT recommendation
+    (Supplementary Note 2, Recommendation Type Performance).
+    """
+    treatment_cols = [f"{c}_treatment" for c in model_cols]
+    distinct = df[treatment_cols].apply(lambda row: len(set(row.dropna())), axis=1)
+    summary = (pd.DataFrame({"mdt_primary_treatment": df["mdt_primary_treatment"].map(lambda v: VALUE_RENAME.get(v, v)),
+                             "n_distinct": distinct})
+               .groupby("mdt_primary_treatment")["n_distinct"]
+               .agg(n_cases="size", mean_distinct_suggestions="mean")
+               .round(2)
+               .sort_values("mean_distinct_suggestions"))
+    os.makedirs(save_dir, exist_ok=True)
+    save_path = os.path.join(save_dir, "distinct_suggestions_by_recommendation.csv")
+    summary.to_csv(save_path)
+    print("\n=== Distinct treatment suggestions per case, by primary MDT recommendation ===")
+    print(summary.to_string())
+    print(f"Saved to {save_path}")
+    return summary
+
+
 if __name__ == "__main__":
     df = load_data(DATA_PATH)
 
@@ -1009,6 +1036,19 @@ if __name__ == "__main__":
 
     # Secondary matching analysis
     secondary_results = analyze_secondary_matching(df, MODEL_COLS, save_dir=TABLE_DIR)
+
+    # Concordance with 95% CI per primary MDT recommendation (Supplementary Note 2, Figure 7)
+    ci_results_recommendation = sub_analysis_with_CI(
+        df,
+        category_col="mdt_primary_treatment",
+        model_cols=MODEL_COLS,
+        rename_dict=VALUE_RENAME,
+        alpha=0.05,
+        save_dir=TABLE_DIR
+    )
+
+    # Distinct treatment suggestions per case (Supplementary Note 2)
+    distinct_summary = analyze_distinct_suggestions(df, MODEL_COLS, save_dir=TABLE_DIR)
 
     # Sub-analyses: one figure per category
     sub_analysis_by_column(df, "tumour_type", MODEL_COLS, save_dir=IMG_DIR)

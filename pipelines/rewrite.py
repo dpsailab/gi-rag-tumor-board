@@ -27,15 +27,23 @@ from prompt_templates import REWRITING_PROMPT, TRANSLATING_PROMPT
 from chatgpt import chatgpt_chat_completion
 
 # -----------------------------
+# Model used for query rewriting and translation
+# -----------------------------
+# In the study, all rewritten and translated queries were generated with GPT-4o-mini,
+# independently of the model used for the final recommendation.
+# Change this value to use a different model for rewriting/translation.
+MODEL_REWRITING_NAME = "gpt-4o-mini-2024-07-18"
+
+# -----------------------------
 # Main function
 # -----------------------------
-def rewrite_case_from_txt(txt_path: str, model: str = "gpt-4o-mini") -> str:
+def rewrite_case_from_txt(txt_path: str, model: str = MODEL_REWRITING_NAME) -> str:
     """
     Rewrites a patient case from a TXT file using a guideline-style prompt.
 
     Args:
         txt_path: path to the TXT file containing the original patient case.
-        model: model name to use for ChatCompletion (default: "gpt-4o-mini").
+        model: model name to use for ChatCompletion (default: MODEL_REWRITING_NAME, as in the study).
 
     Returns:
         Rewritten patient case as a string.
@@ -53,13 +61,13 @@ def rewrite_case_from_txt(txt_path: str, model: str = "gpt-4o-mini") -> str:
     return rewritten_case
 
 
-def translate_case_from_txt(txt_path: str, model: str = "gpt-4o-mini") -> str:
+def translate_case_from_txt(txt_path: str, model: str = MODEL_REWRITING_NAME) -> str:
     """
     Translates a patient case from a TXT file using a guideline-style prompt.
 
     Args:
         txt_path: path to the TXT file containing the original patient case.
-        model: model name to use for ChatCompletion (default: "gpt-4o-mini").
+        model: model name to use for ChatCompletion (default: MODEL_REWRITING_NAME, as in the study).
 
     Returns:
         Rewritten patient case as a string.
